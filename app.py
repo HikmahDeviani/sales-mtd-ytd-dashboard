@@ -250,6 +250,46 @@ def money_table(df: pd.DataFrame):
     st.dataframe(show, hide_index=True, **STRETCH)
 
 
+@st.cache_data(show_spinner=False)
+def demo_database(this_year: int) -> pd.DataFrame:
+    """Data contoh acak (bukan data asli) untuk mencoba aplikasi tanpa upload."""
+    import numpy as np
+    rng = np.random.default_rng(7)
+    sales = ["Lily Sudjiati", "Felicia Dwi Candrawati", "Aditya Kurniawan", "Adhe Firmansyah",
+             "Shinta Permata", "Lilik", "Amalia"]
+    room_seg = ["Government Contract", "Corporate Contract (Below 1 Month)", "MICE Group Corporate",
+                "Corporate Group (Below 1 Month)", "Leisure Group"]
+    bqt_seg = ["MICE Cor", "MICE Gov", "Social Event Wedding", "Social Event Non Wedding"]
+    rows = []
+    for year, n, growth in ((this_year - 1, 650, 1.0), (this_year, 720, 1.12)):
+        for i in range(n):
+            start = pd.Timestamp(year, 1, 1) + pd.Timedelta(days=int(rng.integers(0, 365)))
+            kind = rng.choice(["FIT", "GROUP ROOM", "GROUP FULLBOARD", "BANQUET ONLY"], p=[.55, .15, .15, .15])
+            nights = int(rng.integers(1, 4))
+            rooms = int(rng.integers(1, 3 if kind == "FIT" else 30))
+            has_room = kind != "BANQUET ONLY"
+            has_bqt = kind in ("GROUP FULLBOARD", "BANQUET ONLY")
+            adr = rng.normal(950_000, 120_000) * growth
+            pax = int(rng.integers(20, 250)) if has_bqt else 0
+            days = int(rng.integers(1, 3)) if has_bqt else 0
+            rows.append({
+                "Business Inquiry": f"Contoh {year}-{i + 1:03d}", "Business Type": kind,
+                "Status Event": "Definite" if rng.random() < .9 else "Lost",
+                "Sales Person": rng.choice(sales),
+                "Room Segment": rng.choice(room_seg) if has_room else None,
+                "Check In": start if has_room else pd.NaT,
+                "Check Out": start + pd.Timedelta(days=nights) if has_room else pd.NaT,
+                "Total RNP": nights * rooms if has_room else 0,
+                "Room Revenue": adr * nights * rooms if has_room else 0,
+                "Banquet Segment": rng.choice(bqt_seg) if has_bqt else None,
+                "Start": start if has_bqt else pd.NaT,
+                "End": start + pd.Timedelta(days=days - 1) if has_bqt else pd.NaT,
+                "Pax": pax, "Banquet Revenue": pax * days * rng.normal(350_000, 60_000) * growth if has_bqt else 0,
+                "Sumber File": "DATA CONTOH",
+            })
+    return pd.DataFrame(rows)
+
+
 # ---------------------------------------------------------------------------
 # Halaman
 # ---------------------------------------------------------------------------
@@ -267,20 +307,25 @@ with st.sidebar:
         "File Excel template (boleh lebih dari satu, misal file 2026 dan 2027)",
         type=["xlsx", "xlsm"], accept_multiple_files=True)
 
-if not files:
-    st.info("Upload file Excel di panel kiri untuk mulai. Kalau data tahun lalu dan tahun ini ada di file "
-            "berbeda, upload keduanya sekaligus.")
-    st.stop()
+    use_demo = st.toggle("Coba pakai data contoh", value=False,
+                         help="Data acak buatan untuk melihat cara kerja aplikasi. Bukan data hotel.")
 
 frames, errors = [], []
-for f in files:
+for f in files or []:
     try:
         frames.append(read_database(f.getvalue(), f.name))
     except Exception as e:  # noqa: BLE001
         errors.append(str(e))
 for e in errors:
     st.error(e)
+
+if not frames and use_demo:
+    frames.append(demo_database(date.today().year))
+    st.warning("Sedang memakai **DATA CONTOH** (angka acak). Upload file Excel untuk melihat data asli.")
+
 if not frames:
+    st.info("Upload file Excel di panel kiri untuk mulai. Kalau data tahun lalu dan tahun ini ada di file "
+            "berbeda, upload keduanya sekaligus. Mau lihat cara kerjanya dulu? Nyalakan **Coba pakai data contoh**.")
     st.stop()
 
 data_raw = pd.concat(frames, ignore_index=True)
